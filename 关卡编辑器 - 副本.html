@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>《让子弹飞》关卡编辑器 V2</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #1a202c; color: #e2e8f0; display: flex; height: 100vh; overflow: hidden; }
+
+  /* 左侧工具栏 */
+  .toolbar { width: 200px; background: #2d3748; padding: 15px; border-right: 2px solid #4a5568; overflow-y: auto; }
+  .toolbar h2 { color: #f6e05e; font-size: 16px; margin-bottom: 10px; }
+  .toolbar button { width: 100%; padding: 8px; margin: 4px 0; background: #4a5568; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .toolbar button:hover { background: #718096; }
+  .toolbar button.danger { background: #c53030; }
+  .toolbar button.danger:hover { background: #e53e3e; }
+
+  /* 中间画布区 */
+  .canvas-area { flex: 1; display: flex; flex-direction: column; padding: 15px; overflow: hidden; }
+  .canvas-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .canvas-header select { padding: 5px; font-size: 14px; background: #4a5568; color: white; border: none; border-radius: 4px; }
+  .canvas-container { position: relative; flex: 1; background: #000; border: 2px solid #4a5568; }
+  #gameCanvas { position: absolute; top: 0; left: 0; }
+
+  /* 右侧属性面板 */
+  .panel { width: 280px; background: #2d3748; padding: 15px; border-left: 2px solid #4a5568; overflow-y: auto; }
+  .panel h2 { color: #f6e05e; font-size: 16px; margin-bottom: 10px; }
+  .panel .row { margin: 8px 0; font-size: 12px; }
+  .panel label { display: inline-block; width: 80px; color: #a0aec0; }
+  .panel input { width: 100px; padding: 4px; background: #1a202c; color: #f6e05e; border: 1px solid #4a5568; border-radius: 3px; font-size: 12px; }
+  .panel .info { background: #1a202c; padding: 8px; border-radius: 4px; margin: 8px 0; font-size: 11px; line-height: 1.6; color: #a0aec0; }
+  .panel .info b { color: #f6e05e; }
+
+  /* 导出代码区 */
+  .export-area { margin-top: 15px; }
+  .export-area textarea { width: 100%; height: 150px; background: #1a202c; color: #68d391; border: 1px solid #4a5568; border-radius: 4px; font-family: monospace; font-size: 11px; padding: 8px; resize: vertical; }
+</style>
+</head>
+<body>
+
+<!-- 左侧工具栏 -->
+<div class="toolbar">
+  <h2>🎮 关卡编辑器 V2</h2>
+  <button onclick="addTarget()">🎯 加靶子 (60×60)</button>
+  <button onclick="addWall(140, 20)">🧱 加横砖 (140×20)</button>
+  <button onclick="addWall(20, 60)">🧱 加竖砖 (20×60)</button>
+  <button onclick="addWall(70, 20)">🧱 加小横砖 (70×20)</button>
+  <button onclick="addWall(20, 120)">🧱 加长竖砖 (20×120)</button>
+  <hr style="border-color:#4a5568; margin:10px 0;">
+  <button onclick="deleteSelected()">🗑 删除选中元素</button>
+  <button onclick="duplicateSelected()">📋 复制选中元素</button>
+  <hr style="border-color:#4a5568; margin:10px 0;">
+  <button onclick="moveUp()">⬆️ 上移 10px</button>
+  <button onclick="moveDown()">⬇️ 下移 10px</button>
+  <button onclick="moveLeft()">⬅️ 左移 10px</button>
+  <button onclick="moveRight()">➡️ 右移 10px</button>
+  <hr style="border-color:#4a5568; margin:10px 0;">
+  <button class="danger" onclick="clearLevel()">❌ 清空当前关</button>
+</div>
+
+<!-- 中间画布 -->
+<div class="canvas-area">
+  <div class="canvas-header">
+    <h2 style="color:#f6e05e;">编辑关卡：</h2>
+    <select id="levelSelect" onchange="switchLevel()">
+      <option value="0">第 1 关</option>
+      <option value="1">第 2 关</option>
+      <option value="2">第 3 关</option>
+      <option value="3">第 4 关</option>
+      <option value="4">第 5 关</option>
+    </select>
+    <span style="color:#a0aec0; font-size:12px;">画布：393×852 | 网格：10px | 基准：左上角</span>
+  </div>
+  <div class="canvas-container">
+    <canvas id="gameCanvas" width="393" height="852"></canvas>
+  </div>
+</div>
+
+<!-- 右侧属性面板 -->
+<div class="panel">
+  <h2>📐 属性面板</h2>
+  <div class="info">
+    <b>基准点：</b>左上角 (x, y)<br>
+    <b>网格：</b>10px 吸附<br>
+    <b>导出：</b>自动转中心点比例值
+  </div>
+  <div id="propertyPanel">
+    <div class="row"><label>类型</label><span id="propType">-</span></div>
+    <div class="row"><label>X (像素)</label><input type="number" id="propX" step="10" onchange="updateFromPanel()"></div>
+    <div class="row"><label>Y (像素)</label><input type="number" id="propY" step="10" onchange="updateFromPanel()"></div>
+    <div class="row"><label>宽 W (px)</label><input type="number" id="propW" step="10" onchange="updateFromPanel()"></div>
+    <div class="row"><label>高 H (px)</label><input type="number" id="propH" step="10" onchange="updateFromPanel()"></div>
+    <div class="row"><label>左边界</label><span id="propLeft">-</span></div>
+    <div class="row"><label>右边界</label><span id="propRight">-</span></div>
+    <div class="row"><label>上边界</label><span id="propTop">-</span></div>
+    <div class="row"><label>下边界</label><span id="propBottom">-</span></div>
+    <div class="row"><label>导出 X 比例</label><span id="propRatioX" style="color:#68d391;">-</span></div>
+    <div class="row"><label>导出 Y 比例</label><span id="propRatioY" style="color:#68d391;">-</span></div>
+  </div>
+  <hr style="border-color:#4a5568; margin:10px 0;">
+  <div class="export-area">
+    <button onclick="exportLevel()" style="width:100%; padding:8px; background:#48bb78; color:white; border:none; border-radius:4px; cursor:pointer; font-size:13px;">📋 导出当前关代码</button>
+    <button onclick="exportAll()" style="width:100%; padding:8px; background:#4299e1; color:white; border:none; border-radius:4px; cursor:pointer; font-size:13px; margin-top:5px;">📋 导出全部关卡代码</button>
+    <textarea id="exportText" placeholder="点击导出按钮，代码会显示在这里..."></textarea>
+  </div>
+</div>
+
+<script>
+// ============================================
+// 游戏配置（与 game.js 保持一致）
+// ============================================
+const CANVAS_W = 393;
+const CANVAS_H = 852;
+const TOP_UI_H = CANVAS_H / 6;  // 142px 顶部UI区
+const GRID_SIZE = 10;
+
+// 最新关卡数据（从 game.js 复制，格式：中心点 + 像素）
+const defaultLevels = [
+  // 第 1 关
+  {
+    targets: [{ x: 0.729, y: 0.294 }],
+    walls: [{ x: 0.662, y: 0.365, w: 140, h: 20 }],
+  },
+  // 第 2 关
+  {
+    targets: [{ x: 0.535, y: 0.427 }, { x: 0.878, y: 0.651 }],
+    walls: [
+      { x: 0.204, y: 0.437, w: 20, h: 60 },
+      { x: 0.534, y: 0.482, w: 280, h: 20 },
+      { x: 0.903, y: 0.705, w: 70, h: 20 },
+      { x: 0.662, y: 0.660, w: 20, h: 60 },
+      { x: 0.725, y: 0.705, w: 70, h: 20 },
+    ],
+  },
+  // 第 3 关
+  {
+    targets: [{ x: 0.559, y: 0.378 }, { x: 0.611, y: 0.660 }],
+    walls: [
+      { x: 0.483, y: 0.448, w: 140, h: 20 },
+      { x: 0.458, y: 0.660, w: 20, h: 120 },
+      { x: 0.636, y: 0.718, w: 140, h: 20 },
+      { x: 0.547, y: 0.295, w: 70, h: 20 },
+      { x: 0.674, y: 0.448, w: 70, h: 20 },
+    ],
+  },
+  // 第 4 关
+  {
+    targets: [{ x: 0.847, y: 0.330 }, { x: 0.840, y: 0.601 }, { x: 0.631, y: 0.913 }, { x: 0.127, y: 0.331 }],
+    walls: [
+      { x: 0.816, y: 0.398, w: 140, h: 20 },
+      { x: 0.812, y: 0.659, w: 140, h: 20 },
+      { x: 0.115, y: 0.400, w: 70, h: 20 },
+      { x: 0.548, y: 0.659, w: 70, h: 20 },
+      { x: 0.482, y: 0.870, w: 20, h: 210 },
+      { x: 0.662, y: 0.472, w: 20, h: 120 },
+    ],
+  },
+  // 第 5 关
+  {
+    targets: [{ x: 0.153, y: 0.225 }, { x: 0.153, y: 0.519 }, { x: 0.860, y: 0.922 }, { x: 0.865, y: 0.577 }],
+    walls: [
+      { x: 0.500, y: 0.409, w: 20, h: 165 },
+      { x: 0.133, y: 0.580, w: 140, h: 20 },
+      { x: 0.133, y: 0.279, w: 140, h: 20 },
+      { x: 0.674, y: 0.912, w: 20, h: 120 },
+      { x: 0.878, y: 0.636, w: 70, h: 20 },
+      { x: 0.763, y: 0.613, w: 20, h: 60 },
+    ],
+  },
+];
+
+// ============================================
+// 编辑器状态
+// ============================================
+let levels = JSON.parse(JSON.stringify(defaultLevels));
+let currentLevel = 0;
+let selectedElement = null;  // { type: 'target'|'wall', index: number }
+let dragging = false;
+let dragOffset = { x: 0, y: 0 };
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// ============================================
+// 坐标转换：中心点比例值 ↔ 左上角像素
+// ============================================
+function centerRatioToTopLeft(elem, type) {
+  // 输入：中心点比例值 {x, y, w, h} 或 {x, y}（靶子）
+  // 输出：左上角像素值 {x, y, w, h}
+  if (type === 'target') {
+    const w = 60, h = 60;
+    const centerX = elem.x * CANVAS_W;
+    const centerY = elem.y * CANVAS_H;
+    return { x: centerX - w / 2, y: centerY - h / 2, w, h };
+  } else {
+    const centerX = elem.x * CANVAS_W;
+    const centerY = elem.y * CANVAS_H;
+    return { x: centerX - elem.w / 2, y: centerY - elem.h / 2, w: elem.w, h: elem.h };
+  }
+}
+
+function topLeftToCenterRatio(px, type) {
+  // 输入：左上角像素值 {x, y, w, h}
+  // 输出：中心点比例值 {x, y} 或 {x, y, w, h}
+  const centerX = px.x + px.w / 2;
+  const centerY = px.y + px.h / 2;
+  if (type === 'target') {
+    return { x: centerX / CANVAS_W, y: centerY / CANVAS_H };
+  } else {
+    return { x: centerX / CANVAS_W, y: centerY / CANVAS_H, w: px.w, h: px.h };
+  }
+}
+
+// ============================================
+// 绘制
+// ============================================
+function draw() {
+  // 清屏
+  ctx.fillStyle = '#1a202c';
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // 顶部 UI 区标记
+  ctx.fillStyle = '#2d3748';
+  ctx.fillRect(0, 0, CANVAS_W, TOP_UI_H);
+  ctx.fillStyle = '#718096';
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('顶部 UI 区（不放置元素）', CANVAS_W / 2, TOP_UI_H / 2);
+
+  // 网格线
+  ctx.strokeStyle = '#2d3748';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= CANVAS_W; x += GRID_SIZE) {
+    ctx.beginPath();
+    ctx.moveTo(x, TOP_UI_H);
+    ctx.lineTo(x, CANVAS_H);
+    ctx.stroke();
+  }
+  for (let y = TOP_UI_H; y <= CANVAS_H; y += GRID_SIZE) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(CANVAS_W, y);
+    ctx.stroke();
+  }
+
+  // 绘制墙壁（砖墙纹理）
+  const lv = levels[currentLevel];
+  lv.walls.forEach((wall, idx) => {
+    const px = centerRatioToTopLeft(wall, 'wall');
+    const isSelected = selectedElement && selectedElement.type === 'wall' && selectedElement.index === idx;
+
+    // 砖墙主体
+    ctx.fillStyle = '#c05621';
+    ctx.fillRect(px.x, px.y, px.w, px.h);
+    // 砖缝
+    ctx.strokeStyle = '#742a2a';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px.x, px.y, px.w, px.h);
+    // 内部砖缝线条
+    if (px.w > px.h) {
+      // 横砖：画 1 条横线
+      ctx.beginPath();
+      ctx.moveTo(px.x, px.y + px.h / 2);
+      ctx.lineTo(px.x + px.w, px.y + px.h / 2);
+      ctx.stroke();
+    } else {
+      // 竖砖：画 1 条竖线
+      ctx.beginPath();
+      ctx.moveTo(px.x + px.w / 2, px.y);
+      ctx.lineTo(px.x + px.w / 2, px.y + px.h);
+      ctx.stroke();
+    }
+
+    // 选中高亮
+    if (isSelected) {
+      ctx.strokeStyle = '#f6e05e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px.x - 2, px.y - 2, px.w + 4, px.h + 4);
+    }
+  });
+
+  // 绘制靶子（卡通鬼子）
+  lv.targets.forEach((target, idx) => {
+    const px = centerRatioToTopLeft(target, 'target');
+    const isSelected = selectedElement && selectedElement.type === 'target' && selectedElement.index === idx;
+
+    // 圆脸
+    ctx.fillStyle = '#fbd38d';
+    ctx.beginPath();
+    ctx.arc(px.x + 30, px.y + 30, 25, 0, Math.PI * 2);
+    ctx.fill();
+    // 军帽
+    ctx.fillStyle = '#2f855a';
+    ctx.fillRect(px.x + 10, px.y + 8, 40, 10);
+    ctx.fillRect(px.x + 15, px.y + 5, 30, 5);
+    // 眼睛
+    ctx.fillStyle = '#1a202c';
+    ctx.beginPath();
+    ctx.arc(px.x + 22, px.y + 30, 3, 0, Math.PI * 2);
+    ctx.arc(px.x + 38, px.y + 30, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 选中高亮
+    if (isSelected) {
+      ctx.strokeStyle = '#f6e05e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px.x + 30, px.y + 30, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+
+  // 绘制炮台位置（参考）
+  ctx.fillStyle = '#fc8181';
+  ctx.beginPath();
+  ctx.arc(CANVAS_W * 0.15, CANVAS_H * 0.85, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a202c';
+  ctx.font = '10px sans-serif';
+  ctx.fillText('炮台', CANVAS_W * 0.15, CANVAS_H * 0.85 + 35);
+}
+
+// ============================================
+// 交互逻辑
+// ============================================
+function getMousePos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top,
+  };
+}
+
+function snapToGrid(v) {
+  return Math.round(v / GRID_SIZE) * GRID_SIZE;
+}
+
+function hitTest(x, y) {
+  const lv = levels[currentLevel];
+  // 先测靶子（在上层）
+  for (let i = lv.targets.length - 1; i >= 0; i--) {
+    const px = centerRatioToTopLeft(lv.targets[i], 'target');
+    if (x >= px.x && x <= px.x + px.w && y >= px.y && y <= px.y + px.h) {
+      return { type: 'target', index: i, px };
+    }
+  }
+  // 再测墙
+  for (let i = lv.walls.length - 1; i >= 0; i--) {
+    const px = centerRatioToTopLeft(lv.walls[i], 'wall');
+    if (x >= px.x && x <= px.x + px.w && y >= px.y && y <= px.y + px.h) {
+      return { type: 'wall', index: i, px };
+    }
+  }
+  return null;
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  const pos = getMousePos(e);
+  const hit = hitTest(pos.x, pos.y);
+  if (hit) {
+    selectedElement = { type: hit.type, index: hit.index };
+    dragging = true;
+    dragOffset.x = pos.x - hit.px.x;
+    dragOffset.y = pos.y - hit.px.y;
+    updatePropertyPanel();
+  } else {
+    selectedElement = null;
+  }
+  draw();
+  updatePropertyPanel();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!dragging || !selectedElement) return;
+  const pos = getMousePos(e);
+  const lv = levels[currentLevel];
+  const elemList = selectedElement.type === 'target' ? lv.targets : lv.walls;
+  const elem = elemList[selectedElement.index];
+  const oldPx = centerRatioToTopLeft(elem, selectedElement.type);
+
+  let newX = snapToGrid(pos.x - dragOffset.x);
+  let newY = snapToGrid(pos.y - dragOffset.y);
+
+  // 限制在游戏区内
+  newX = Math.max(0, Math.min(CANVAS_W - oldPx.w, newX));
+  newY = Math.max(TOP_UI_H, Math.min(CANVAS_H - oldPx.h, newY));
+
+  const newPx = { x: newX, y: newY, w: oldPx.w, h: oldPx.h };
+  const newRatio = topLeftToCenterRatio(newPx, selectedElement.type);
+  Object.assign(elem, newRatio);
+
+  draw();
+  updatePropertyPanel();
+});
+
+canvas.addEventListener('mouseup', () => {
+  dragging = false;
+});
+
+// ============================================
+// 工具栏操作
+// ============================================
+function addTarget() {
+  const lv = levels[currentLevel];
+  const newTarget = { x: 0.5, y: 0.5 };
+  lv.targets.push(newTarget);
+  selectedElement = { type: 'target', index: lv.targets.length - 1 };
+  draw();
+  updatePropertyPanel();
+}
+
+function addWall(w, h) {
+  const lv = levels[currentLevel];
+  const newWall = { x: 0.5, y: 0.5, w, h };
+  lv.walls.push(newWall);
+  selectedElement = { type: 'wall', index: lv.walls.length - 1 };
+  draw();
+  updatePropertyPanel();
+}
+
+function deleteSelected() {
+  if (!selectedElement) return;
+  const lv = levels[currentLevel];
+  if (selectedElement.type === 'target') {
+    lv.targets.splice(selectedElement.index, 1);
+  } else {
+    lv.walls.splice(selectedElement.index, 1);
+  }
+  selectedElement = null;
+  draw();
+  updatePropertyPanel();
+}
+
+function duplicateSelected() {
+  if (!selectedElement) return;
+  const lv = levels[currentLevel];
+  const elemList = selectedElement.type === 'target' ? lv.targets : lv.walls;
+  const elem = elemList[selectedElement.index];
+  const newElem = JSON.parse(JSON.stringify(elem));
+  // 复制后偏移 20px
+  const px = centerRatioToTopLeft(newElem, selectedElement.type);
+  px.x += 20;
+  px.y += 20;
+  const newRatio = topLeftToCenterRatio(px, selectedElement.type);
+  Object.assign(newElem, newRatio);
+  elemList.push(newElem);
+  selectedElement = { type: selectedElement.type, index: elemList.length - 1 };
+  draw();
+  updatePropertyPanel();
+}
+
+function moveBy(dx, dy) {
+  if (!selectedElement) return;
+  const lv = levels[currentLevel];
+  const elemList = selectedElement.type === 'target' ? lv.targets : lv.walls;
+  const elem = elemList[selectedElement.index];
+  const px = centerRatioToTopLeft(elem, selectedElement.type);
+  px.x += dx;
+  px.y += dy;
+  const newRatio = topLeftToCenterRatio(px, selectedElement.type);
+  Object.assign(elem, newRatio);
+  draw();
+  updatePropertyPanel();
+}
+
+function moveUp() { moveBy(0, -10); }
+function moveDown() { moveBy(0, 10); }
+function moveLeft() { moveBy(-10, 0); }
+function moveRight() { moveBy(10, 0); }
+
+function clearLevel() {
+  if (!confirm('确定清空当前关的所有元素吗？')) return;
+  levels[currentLevel] = { targets: [], walls: [] };
+  selectedElement = null;
+  draw();
+  updatePropertyPanel();
+}
+
+function switchLevel() {
+  currentLevel = parseInt(document.getElementById('levelSelect').value);
+  selectedElement = null;
+  draw();
+  updatePropertyPanel();
+}
+
+// ============================================
+// 属性面板更新
+// ============================================
+function updatePropertyPanel() {
+  if (!selectedElement) {
+    document.getElementById('propType').textContent = '-';
+    document.getElementById('propX').value = '';
+    document.getElementById('propY').value = '';
+    document.getElementById('propW').value = '';
+    document.getElementById('propH').value = '';
+    document.getElementById('propLeft').textContent = '-';
+    document.getElementById('propRight').textContent = '-';
+    document.getElementById('propTop').textContent = '-';
+    document.getElementById('propBottom').textContent = '-';
+    document.getElementById('propRatioX').textContent = '-';
+    document.getElementById('propRatioY').textContent = '-';
+    return;
+  }
+  const lv = levels[currentLevel];
+  const elemList = selectedElement.type === 'target' ? lv.targets : lv.walls;
+  const elem = elemList[selectedElement.index];
+  const px = centerRatioToTopLeft(elem, selectedElement.type);
+
+  document.getElementById('propType').textContent = selectedElement.type === 'target' ? '靶子 (60×60)' : '砖块';
+  document.getElementById('propX').value = Math.round(px.x);
+  document.getElementById('propY').value = Math.round(px.y);
+  document.getElementById('propW').value = px.w;
+  document.getElementById('propH').value = px.h;
+  document.getElementById('propLeft').textContent = Math.round(px.x) + ' px';
+  document.getElementById('propRight').textContent = Math.round(px.x + px.w) + ' px';
+  document.getElementById('propTop').textContent = Math.round(px.y) + ' px';
+  document.getElementById('propBottom').textContent = Math.round(px.y + px.h) + ' px';
+  document.getElementById('propRatioX').textContent = elem.x.toFixed(3);
+  document.getElementById('propRatioY').textContent = elem.y.toFixed(3);
+}
+
+function updateFromPanel() {
+  if (!selectedElement) return;
+  const lv = levels[currentLevel];
+  const elemList = selectedElement.type === 'target' ? lv.targets : lv.walls;
+  const elem = elemList[selectedElement.index];
+
+  const newPx = {
+    x: parseFloat(document.getElementById('propX').value) || 0,
+    y: parseFloat(document.getElementById('propY').value) || 0,
+    w: parseFloat(document.getElementById('propW').value) || 60,
+    h: parseFloat(document.getElementById('propH').value) || 60,
+  };
+  const newRatio = topLeftToCenterRatio(newPx, selectedElement.type);
+  Object.assign(elem, newRatio);
+  draw();
+  updatePropertyPanel();
+}
+
+// ============================================
+// 导出代码
+// ============================================
+function exportLevel() {
+  const lv = levels[currentLevel];
+  let code = `  // 第 ${currentLevel + 1} 关\n  {\n    targets: [`;
+  lv.targets.forEach(t => {
+    code += `\n      { x: ${t.x.toFixed(3)}, y: ${t.y.toFixed(3)} },`;
+  });
+  code += `\n    ],\n    walls: [`;
+  lv.walls.forEach(w => {
+    code += `\n      { x: ${w.x.toFixed(3)}, y: ${w.y.toFixed(3)}, w: ${w.w}, h: ${w.h} },`;
+  });
+  code += `\n    ],\n  },`;
+  document.getElementById('exportText').value = code;
+}
+
+function exportAll() {
+  let code = 'const levels = [\n';
+  levels.forEach((lv, idx) => {
+    code += `  // 第 ${idx + 1} 关\n  {\n    targets: [`;
+    lv.targets.forEach(t => {
+      code += `\n      { x: ${t.x.toFixed(3)}, y: ${t.y.toFixed(3)} },`;
+    });
+    code += `\n    ],\n    walls: [`;
+    lv.walls.forEach(w => {
+      code += `\n      { x: ${w.x.toFixed(3)}, y: ${w.y.toFixed(3)}, w: ${w.w}, h: ${w.h} },`;
+    });
+    code += `\n    ],\n  },\n`;
+  });
+  code += '];';
+  document.getElementById('exportText').value = code;
+}
+
+// ============================================
+// 初始化
+// ============================================
+draw();
+updatePropertyPanel();
+</script>
+</body>
+</html>

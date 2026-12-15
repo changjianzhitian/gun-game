@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>枪斗术 - 让子弹飞一会</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <!-- 先加载适配层：把 tt.* 翻译成浏览器 API -->
+  <script src="web/tt-adapter.js"></script>
+  <!-- 再加载原游戏代码（一行不改） -->
+  <script src="game.js"></script>
+</body>
+</html>
